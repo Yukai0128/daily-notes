@@ -67,7 +67,7 @@ jobs:
           path: |
             .github/state/preview.md
             .github/state/preview.json
-          if-no-files-found: error
+          if-no-files-found: ignore
 
       - name: Build Quartz site
         working-directory: .site
