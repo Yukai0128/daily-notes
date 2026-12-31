@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<rss version="2.0">
+    <channel>
+      <title>每日认知拓展</title>
+      <link>https://yukai0128.github.io/daily-notes</link>
+      <description>最近的10条笔记 on 每日认知拓展</description>
+      <generator>Quartz -- quartz.jzhao.xyz</generator>
+      <item>
+    <title>每日认知拓展</title>
+    <link>https://yukai0128.github.io/daily-notes/</link>
+    <guid>https://yukai0128.github.io/daily-notes/</guid>
+    <description><![CDATA[ 以维果茨基「最近发展区」为方法：每天只讲透一个概念，用案例、反问和跨学科联想把它接进你已有的知识里，再用三个问题检验是否真正理解。 本站只收录「每日认知拓展」系列文章；不加登录、不主动收录。 文章目录 全部文章 . ]]></description>
+    <pubDate>Thu, 31 Dec 2026 06:34:01 GMT</pubDate>
+  </item><item>
+    <title>每日认知拓展 · Day 1｜内模原理</title>
+    <link>https://yukai0128.github.io/daily-notes/daily/2026-12-30-internal-model-principle</link>
+    <guid>https://yukai0128.github.io/daily-notes/daily/2026-12-30-internal-model-principle</guid>
+    <description><![CDATA[ 从 PI 积分器到内模原理：扰动生成器、谐振控制、水床效应与跨学科回声，附三道检验题。 ]]></description>
+    <pubDate>Tue, 29 Dec 2026 16:00:00 GMT</pubDate>
+  </item>
+    </channel>
+  </rss>
