@@ -179,9 +179,8 @@ async function callModel(messages) {
 
 function parseArticle(raw) {
   let text = raw.trim()
-  text = text.replace(/^```(?:markdown|md)?\s*\r?\n/i, "").replace(/\r?\n```\s*$/i, "")
-  const first = text.indexOf("---")
-  if (first > 0) text = text.slice(first)
+  text = text.replace(/^```(?:markdown|md)?\s*\r?\n/i, "").replace(/\r?\n```\s*$/i, "").trim()
+  if (!text.startsWith("---")) throw new Error("文章未以 YAML frontmatter (---) 开头")
   const parsed = matter(text)
   const d = parsed.data || {}
   let theme = String(d.theme || "").trim()
@@ -263,7 +262,7 @@ async function main() {
     { role: "user", content: buildUserPrompt(profile, articles, nextDay) },
   ]
   let result, parsed, errors = []
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
     console.log("Calling DeepSeek model=" + model + " attempt=" + attempt + " ...")
     result = await callModel(messages)
     console.log("Model finish_reason=" + result.finish + " usage=" + JSON.stringify({ prompt_tokens: result.usage.prompt_tokens, completion_tokens: result.usage.completion_tokens, total_tokens: result.usage.total_tokens }))
@@ -271,7 +270,8 @@ async function main() {
       parsed = parseArticle(result.content)
     } catch (e) {
       errors = ["无法解析文章 frontmatter: " + e.message]
-      messages.push({ role: "assistant", content: result.content.slice(0, 3000) }, { role: "user", content: "上一版无法解析：" + errors[0] + "。请严格按格式重新输出完整文章，不要解释。" })
+      console.log("Attempt " + attempt + " parse error: " + e.message)
+      messages.push({ role: "user", content: "上一版无法解析：" + errors[0] + "。请从头重新输出完整文章，第一行必须是 ---（YAML frontmatter 开始），包含全部字段、全部章节与参考来源；不要解释，不要续写上一版。" })
       continue
     }
     // Enforce the known date/day, then validate.
@@ -285,9 +285,10 @@ async function main() {
       if (badUrls.length > 0) errors.push("以下参考链接返回 404/DOI 不存在：" + badUrls.join("；"))
     }
     if (errors.length === 0) break
-    messages.push({ role: "assistant", content: result.content.slice(0, 3000) }, { role: "user", content: "上一版不符合要求：" + errors.join("；") + "。请严格按前置要求重新输出完整文章，不要解释。" })
+    console.log("Attempt " + attempt + " validation errors: " + errors.join("; "))
+    messages.push({ role: "user", content: "上一版不符合要求：" + errors.join("；") + "。请从头重新输出完整文章：第一行必须是 ---（YAML frontmatter 开始），包含全部字段、全部章节与参考来源；不要解释，不要续写上一版。" })
   }
-  if (!parsed || errors.length > 0) throw new Error("Article validation failed after 2 attempts: " + errors.join("; "))
+  if (!parsed || errors.length > 0) throw new Error("Article validation failed after 3 attempts: " + errors.join("; "))
   const meta = parsed.meta
   if (!meta.title.includes("Day " + nextDay)) meta.title = "每日认知拓展 · Day " + nextDay + "｜" + meta.theme
   const safeTheme = meta.theme.replace(/[\\/:*?"<>|\r\n]/g, "").trim().slice(0, 40) || "未命名主题"
