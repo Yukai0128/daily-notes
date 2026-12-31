@@ -127,10 +127,10 @@ const SYSTEM_PROMPT = [
   "   - ## 参考答案与评分要点（做完再看）",
   "   - ## 参考来源",
   "3. 必须包含至少一个具体工程案例、反问、反例；必须恰好 3 个具体、可回答、非开放性的检验问题，并为每题给出参考答案与评分要点。",
-  "4. 参考来源必须真实、可核实：写作前先用 deepseek_web_search 检索关键主题、论文、教材或官方文档，再用 deepseek_read_url 打开并阅读权威来源；优先原始论文、经典教材、标准、官方文档。文末以 [1][2]… 编号列出，附真实 DOI 或 URL；至少 5 条，不得编造或引用未核实的链接。每一条来源都要使用你实际检索到并确认可访问的链接，不要凭记忆写出可能已失效的课程/讲义 URL；正文中的 [n] 必须与文末编号一一对应。",
+  "4. 参考来源必须真实、可核实：写作前先用 deepseek_web_search 检索关键主题、论文、教材或官方文档，再用 deepseek_read_url 打开并阅读权威来源；优先原始论文、经典教材、标准、官方文档。文末以 [1][2]… 编号列出，附真实 DOI 或 URL；至少 5 条（建议 5–8 条），不得编造或引用未核实的链接。优先 DOI、arXiv、出版社、标准、官方文档等稳定来源，避免临时课程页/个人主页；每一条来源都必须是本次 deepseek_web_search 中实际出现过并确认可访问的链接，发现 404 就删除或换成可访问的权威来源。正文关键观点后直接用内联 Markdown 链接指向来源，不要单独使用 [1] 数字引用标记。",
   "5. 不要重复已发布文章或已覆盖概念。从学习者档案的“后续候选”与 ZPD 中选一个概念；如果答题记录为空，默认保持“中”难度（或只微调半级）。不得虚构用户的经历：只能使用学习者档案中明确写出的基础与工作，不要断言用户做过档案没有记录的事（例如未记录用过的具体算法或读过的书）。",
   "6. 中文、清晰、有深度、不灌水；数学公式用 LaTeX（$...$ 或 $$...$$）；工程解释要落到物理意义与取舍；关键观点后直接附 Markdown 内联链接指向来源（例如 `（见 [Kalman, 1960](https://doi.org/...)）`），正文不要单独使用 [1] 这类数字引用标记，以免与文末编号错位；文末仍按编号列出参考来源。",
-  "7. 输出必须完整，包含参考答案与参考来源，不要中途截断。",
+  "7. 输出必须完整，包含参考答案与参考来源，不要中途截断。文章第一行必须是 YAML frontmatter 的 ---，不要输出任何前言、解释、道歉或“以下是文章”之类的文字。",
 ].join("\n")
 
 function buildUserPrompt(profile, articles, nextDay) {
@@ -180,7 +180,21 @@ async function callModel(messages) {
 function parseArticle(raw) {
   let text = raw.trim()
   text = text.replace(/^```(?:markdown|md)?\s*\r?\n/i, "").replace(/\r?\n```\s*$/i, "").trim()
-  if (!text.startsWith("---")) throw new Error("文章未以 YAML frontmatter (---) 开头")
+  if (!text.startsWith("---")) {
+    const lines = text.split(/\r?\n/)
+    let start = -1
+    for (let i = 0; i < Math.min(lines.length, 100); i++) {
+      if (lines[i].trim() !== "---") continue
+      let hasTitle = false, end = -1
+      for (let j = i + 1; j < Math.min(lines.length, i + 80); j++) {
+        if (lines[j].trim() === "---") { end = j; break }
+        if (/^title\s*:/.test(lines[j])) hasTitle = true
+      }
+      if (hasTitle && end > 0) { start = i; break }
+    }
+    if (start < 0) throw new Error("找不到有效的 YAML frontmatter")
+    text = lines.slice(start).join("\n")
+  }
   const parsed = matter(text)
   const d = parsed.data || {}
   let theme = String(d.theme || "").trim()
@@ -200,8 +214,8 @@ function parseArticle(raw) {
 
 
 async function checkReferenceUrls(body) {
-  const rawUrls = body.match(/https?:\/\/[^\s<>)\]]+/g) || []
-  const urls = [...new Set(rawUrls.map((u) => u.replace(/[.,;]+$/, "")))]
+  const rawUrls = body.match(/https?:\/\/[^\s<>"'）】」，。；、]+/g) || []
+  const urls = [...new Set(rawUrls.map((u) => u.replace(/[).,;:!?]+$/, "")))]
   const bad = []
   for (const url of urls.slice(0, 30)) {
     try {
@@ -262,7 +276,7 @@ async function main() {
     { role: "user", content: buildUserPrompt(profile, articles, nextDay) },
   ]
   let result, parsed, errors = []
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
     console.log("Calling DeepSeek model=" + model + " attempt=" + attempt + " ...")
     result = await callModel(messages)
     console.log("Model finish_reason=" + result.finish + " usage=" + JSON.stringify({ prompt_tokens: result.usage.prompt_tokens, completion_tokens: result.usage.completion_tokens, total_tokens: result.usage.total_tokens }))
@@ -288,7 +302,7 @@ async function main() {
     console.log("Attempt " + attempt + " validation errors: " + errors.join("; "))
     messages.push({ role: "user", content: "上一版不符合要求：" + errors.join("；") + "。请从头重新输出完整文章：第一行必须是 ---（YAML frontmatter 开始），包含全部字段、全部章节与参考来源；不要解释，不要续写上一版。" })
   }
-  if (!parsed || errors.length > 0) throw new Error("Article validation failed after 3 attempts: " + errors.join("; "))
+  if (!parsed || errors.length > 0) throw new Error("Article validation failed after 4 attempts: " + errors.join("; "))
   const meta = parsed.meta
   if (!meta.title.includes("Day " + nextDay)) meta.title = "每日认知拓展 · Day " + nextDay + "｜" + meta.theme
   const safeTheme = meta.theme.replace(/[\\/:*?"<>|\r\n]/g, "").trim().slice(0, 40) || "未命名主题"
