@@ -1,0 +1,8 @@
+.obsidian/
+.site/node_modules/
+.site/public/
+.site/.quartz-cache/
+.github/state/
+node_modules/
+.DS_Store
+Thumbs.db

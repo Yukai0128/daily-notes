@@ -1,0 +1,99 @@
+name: Daily Notes
+
+on:
+  schedule:
+    - cron: '10 10 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only test generation; do not commit, deploy, or send to Cubox'
+        required: false
+        default: false
+        type: boolean
+      date:
+        description: 'Optional article date YYYY-MM-DD (default: today in Asia/Hong_Kong)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: daily-notes-pages
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: .site/package-lock.json
+
+      - name: Install Quartz dependencies
+        working-directory: .site
+        run: npm ci
+
+      - name: Generate daily article
+        id: generate
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: deepseek-flash
+          GENERATE_DATE: ${{ inputs.date }}
+          GENERATE_DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
+          TZ: Asia/Hong_Kong
+        run: node .github/scripts/generate_daily.mjs
+
+      - name: Upload dry-run preview
+        if: ${{ inputs.dry_run == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-preview
+          path: |
+            .github/state/preview.md
+            .github/state/preview.json
+          if-no-files-found: error
+
+      - name: Build Quartz site
+        working-directory: .site
+        run: node quartz/bootstrap-cli.mjs build
+
+      - name: Commit article and profile
+        if: ${{ steps.generate.outputs.generated == 'true' && inputs.dry_run != true }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "20_学习" ".site/content"
+          if git diff --cached --quiet; then echo "No changes to commit"; else git commit -m "每日认知拓展 · ${{ steps.generate.outputs.date }}"; git push; fi
+
+      - name: Upload Pages artifact
+        if: ${{ inputs.dry_run != true }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .site/public
+
+      - name: Deploy to GitHub Pages
+        id: deploy
+        if: ${{ inputs.dry_run != true }}
+        uses: actions/deploy-pages@v4
+
+      - name: Send to Cubox
+        if: ${{ inputs.dry_run != true && steps.generate.outputs.generated == 'true' }}
+        env:
+          CUBOX_API_URL: ${{ secrets.CUBOX_API_URL }}
+        run: node .github/scripts/post_cubox.mjs
